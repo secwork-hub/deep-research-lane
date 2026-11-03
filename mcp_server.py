@@ -24,7 +24,10 @@ import subprocess
 import sys
 import time
 
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.fastmcp import FastMCP
+except ImportError:  # mcp 2.x renamed FastMCP to MCPServer; same .tool/.run shape
+    from mcp.server.mcpserver import MCPServer as FastMCP
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.environ.get("DR_CORE") or os.path.join(HERE, "deep_research.py")
