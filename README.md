@@ -103,6 +103,33 @@ writes the answer to a file.
 Two tools: `deep_research(question, max_rounds, model, hypotheses,
 expand_queries, wayback)` and `deep_research_health()`.
 
+### When the core lives in WSL
+
+The core wants a Linux box with its browser and its keys; the MCP client may be
+on Windows. Set `DR_WSL_DISTRO` and the same server runs the core through
+`wsl.exe` instead of locally:
+
+```json
+{
+  "mcpServers": {
+    "deep-research": {
+      "command": "python",
+      "args": ["C:/tools/deep-research-lane/mcp_server.py"],
+      "env": {
+        "DR_WSL_DISTRO": "Ubuntu-22.04",
+        "DR_WSL_USER": "you",
+        "DR_CORE": "/home/you/projects/station/scripts/ops/deep_research.py",
+        "DR_WSL_PYTHON": "python3"
+      }
+    }
+  }
+}
+```
+
+`DR_CORE` is the guest path in this mode, and the core runs from its own
+directory so transcripts land next to it. Without `DR_WSL_DISTRO` the server
+runs the core on the same machine, which is what a Linux client wants.
+
 ## Test
 
 ```bash
