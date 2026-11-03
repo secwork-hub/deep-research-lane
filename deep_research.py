@@ -1565,6 +1565,12 @@ def _wayback_snapshot(url: str) -> tuple[str, str]:
         return _wayback_parse(json.load(r))
 
 
+# Строка списка источников. Модель пишет её по-разному: «[1] RFC», «* [1] RFC»,
+# «- [1]», «1. [1]». Регулярка без маркера видела только первую форму и
+# объявляла исправный ответ битым (замер 2026-11-03, ответ про HTTP/3).
+_SOURCE_LINE = r"^\s*(?:[*+-]|\d+\.)?\s*\[(\d+)\]"
+
+
 def _citation_gaps(answer: str) -> list[str]:
     """Номера, на которые текст ссылается, но которых нет в списке источников.
 
@@ -1582,7 +1588,7 @@ def _citation_gaps(answer: str) -> list[str]:
     cited = set()
     for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\](?!\()", head):
         cited.update(int(n) for n in re.findall(r"\d+", group))
-    listed = {int(n) for n in re.findall(r"^\s*\[(\d+)\]", tail, re.M)}
+    listed = {int(n) for n in re.findall(_SOURCE_LINE, tail, re.M)}
     return [str(n) for n in sorted(cited - listed)]
 
 
@@ -1598,7 +1604,7 @@ def _source_holes(answer: str) -> list[str]:
     m = re.search(r"^#{1,4}\s*(?:Sources|Источники)\b", answer, re.M | re.I)
     if not m:
         return []
-    listed = [int(n) for n in re.findall(r"^\s*\[(\d+)\]", answer[m.end() :], re.M)]
+    listed = [int(n) for n in re.findall(_SOURCE_LINE, answer[m.end() :], re.M)]
     if not listed:
         return []
     return [str(n) for n in range(1, max(listed) + 1) if n not in listed]
