@@ -966,6 +966,12 @@ def _fetch_urllib_html(url: str) -> tuple[str, str]:
 
 FETCH_LIMIT = 8000
 
+# Сколько секунд прогон готов ждать одну страницу целиком. Дешёвый путь берёт
+# свою долю, браузер — остаток. Страница, которая не отдалась за это время,
+# помечается недоступной, и раунд идёт дальше: ждать её дольше дороже, чем
+# потерять один источник.
+PAGE_BUDGET = float(os.environ.get("DR_PAGE_BUDGET") or 60)
+
 
 TRANSCRIPT_LIMIT = 4000
 
@@ -1107,6 +1113,7 @@ def _fast_ok(text: str, html: str) -> bool:
 
 
 def _fetch_raw(url: str) -> str:
+    started = time.monotonic()
     _safe_url(url)
     socket.getaddrinfo = _guarded_getaddrinfo  # restored in finally
     try:
@@ -1126,6 +1133,10 @@ def _fetch_raw(url: str) -> str:
         # ponytail: fresh browser per fetch — persistent worker if research runs
         # get fetch-heavy. Now only JS pages and challenges pay for it.
         if CAMOUFOX_OK:
+            # Остаток бюджета страницы, но не меньше 20 с: браузеру нужно время
+            # на старт, и обрезать его до нуля значит гарантированно провалить
+            # страницу, которую он мог бы взять.
+            browser_timeout = max(20.0, PAGE_BUDGET - (time.monotonic() - started))
             # primitives instead of fetch_page: we need page.url for the
             # redirect post-check (fetch_page returns text only)
             code = (
@@ -1146,7 +1157,7 @@ def _fetch_raw(url: str) -> str:
                         [CAMOUFOX_PY, "-c", code, url],
                         stdout=fh,
                         stderr=subprocess.DEVNULL,
-                        timeout=90,
+                        timeout=browser_timeout,
                         cwd=CAMOUFOX_PKG,
                         start_new_session=True,
                     )

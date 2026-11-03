@@ -160,9 +160,10 @@ Worth knowing before you point this at something that matters.
 - **One run at a time.** The loop is a single process with no queue and no
   shared state. Two concurrent runs are two independent processes; they will not
   corrupt each other, but they will not share work either.
-- **Fetching is the slow part.** A page takes 20–45 seconds through the browser
-  path, and a 12-round run spends most of its wall clock there. Search is fast;
-  reading is not.
+- **A page that will not load costs a minute.** Static pages come back in under
+  a second, but a page that needs the browser and still fails burns the whole
+  per-page budget (60 seconds by default, `DR_PAGE_BUDGET`) before the round
+  moves on. One such page in a run is noticeable.
 - **The answer is only as good as the pages it opened.** Provenance catches
   invention, not a source that is itself wrong.
 - **No streaming.** The tool returns when the run ends, so a client with a short
