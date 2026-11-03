@@ -147,9 +147,22 @@ python3 tests/test_selfcheck.py
 Two layers. The core's own `--selfcheck` is the real suite: it asserts the
 cascade order, the fence escape, the truncation markers, the SSRF gate and the
 provenance checks, all offline. `tests/test_selfcheck.py` runs that selfcheck
-and adds four CLI-level checks: it passes with no config file, a missing model
+and adds eight CLI-level checks: it passes with no config file, a missing model
 endpoint fails with a readable message, the cascade order is the documented one,
-and a lane without a key refuses to send an empty credential.
+a lane without a key refuses to send an empty credential, and three hold the
+provenance parser to the shapes models actually write.
+
+The CI job is two commands in a bare `python:3.12-slim` image. To run the same
+job locally, in a throwaway venv with no site-packages:
+
+```bash
+python3 scripts/ci_local.py
+```
+
+That matters more than it sounds: a stray package in your working interpreter
+can satisfy an import the CI image would not have, so a green local run in the
+wrong environment proves nothing. Verified on Python 3.10 and 3.14, Linux and
+Windows.
 
 ## Limits
 
