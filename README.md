@@ -1,0 +1,129 @@
+# deep-research-lane
+
+An agentic deep-research loop you can run yourself: the model decides what to
+search, the loop fetches the pages it picked, and the answer comes back with a
+source on every claim.
+
+No hosted research API. The loop is ~2000 lines of Python. The core needs the
+standard library plus `curl_cffi` for the lanes that need a browser TLS
+fingerprint; the MCP server additionally needs the `mcp` package. The keyless
+lane and the loop itself run on the standard library alone.
+
+## Why another one
+
+Hosted deep-research endpoints are metered, and the good ones are expensive per
+run. The interesting part is not the search API — it is the loop around it:
+which query to ask next, which page to open, and how to keep the model from
+filling gaps with invention. That part is small enough to own.
+
+The design decisions that matter, in the order they bite:
+
+**The cascade is a list of rungs, not a ladder of `try/except`.** A rung that
+dies is one line, and the order reads top to bottom. A rung nobody calls is not
+a backup: `lane_probe.py` exercises every rung on a schedule, because two lanes
+in the original deployment answered `403` for weeks while the first rung took
+every search and no counter noticed.
+
+**Model-chosen URLs pass an SSRF gate.** The model writes `FETCH: <url>`; that
+URL is attacker-influenced by definition, so private ranges, loopback, link-local
+and metadata addresses are refused before a request leaves the process.
+
+**Page text reaches the model inside a fence with a per-run random suffix.** A
+page that writes `</web_data>` cannot close the fence and continue as if it were
+the loop's own observation channel. Replies that look like a forged observation
+are flagged.
+
+**Truncation is labeled in both directions.** A page cut at the limit says so; a
+page that fits says nothing. A marker that fires on everything is a marker
+nobody reads.
+
+**Provenance is checked, not assumed.** Every claim the model makes is matched
+against what the loop actually saw. A sentence with no fetched source is
+reported as unsourced instead of being believed.
+
+## Install
+
+```bash
+git clone https://gitlab.com/ameobius-group/deep-research-lane.git
+cd deep-research-lane
+python3 -m pip install curl_cffi mcp   # optional: only for the lanes/MCP server
+cp config.example.json ~/.config/deep-research/config.json
+$EDITOR ~/.config/deep-research/config.json
+```
+
+`curl_cffi` is needed by the tavily, parallel and exa lanes; the keyless lane and
+the loop itself run on the standard library alone.
+
+## Configure
+
+Everything machine-specific comes from `~/.config/deep-research/config.json`
+(or the file named by `DR_CONFIG`). Environment variables win over the file.
+
+| Setting | Env | Meaning |
+|---|---|---|
+| `model_url` | `DR_MODEL_URL` | OpenAI-compatible chat completions endpoint |
+| `model_key` | `DR_MODEL_KEY` | bearer token for that endpoint |
+| `proxy` | `SEARCH_PROXY` | SOCKS/HTTP proxy for the search lanes; empty = direct |
+| `credentials_db` | `CREDENTIALS_DB` | optional SQLite vault with `api_tokens(service, token, status)` |
+| `keys.tavily` | `TAVILY_API_KEY` | tavily keys |
+| `keys.parallel-search` | `PARALLEL_API_KEY` | parallel.ai keys |
+| `keys.exa` | `EXA_API_KEY` | exa.ai keys |
+| `keys.zai` | — | z.ai MCP search keys |
+
+A lane without a key is skipped and the cascade continues. The keyless lane
+(mwmbl, marginalia, wikipedia) needs nothing at all, so the loop runs with an
+empty `keys` block — the material is just thinner.
+
+## Run
+
+```bash
+python3 deep_research.py "how does HTTP/3 connection migration work?"
+python3 deep_research.py "..." --max-rounds 8 --hypotheses --wayback
+python3 deep_research.py --selfcheck      # offline invariants, no network
+python3 lane_probe.py                     # one call per rung, writes logs/lane_probe.json
+```
+
+The answer goes to stdout, the transcript path to stderr. `--out FILE` also
+writes the answer to a file.
+
+## Use as an MCP server
+
+```json
+{
+  "mcpServers": {
+    "deep-research": {
+      "command": "python3",
+      "args": ["/path/to/deep-research-lane/mcp_server.py"],
+      "env": { "DR_TIMEOUT": "900" }
+    }
+  }
+}
+```
+
+Two tools: `deep_research(question, max_rounds, model, hypotheses,
+expand_queries, wayback)` and `deep_research_health()`.
+
+## Test
+
+```bash
+python3 tests/test_selfcheck.py
+```
+
+The selfcheck is the real test suite: it asserts the cascade order, the fence
+escape, the truncation markers, the SSRF gate and the provenance checks, all
+offline.
+
+## Notes
+
+- Comments in the source are in Russian. The code was written on a
+  Russian-speaking workstation; the incident notes in the comments are the
+  reason several odd-looking checks exist, and translating them would lose the
+  detail that makes them useful.
+- `lane_probe.py` is meant to run on a timer. A weekly run costs a few cents and
+  turns "the backup lane has been dead for a month" into a failed unit.
+- The loop is deliberately single-process and stateless: no queue, no database,
+  no daemon. A run is a function call that happens to take minutes.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,20 @@
+{
+  "_comment": "Copy to ~/.config/deep-research/config.json (or point DR_CONFIG at it). Environment variables win over this file: DR_MODEL_URL, DR_MODEL_KEY, SEARCH_PROXY, CREDENTIALS_DB, PARALLEL_API_KEY, EXA_API_KEY.",
+
+  "model_url": "http://127.0.0.1:8317/v1/chat/completions",
+  "model_key": "your-model-proxy-key",
+
+  "proxy": "",
+  "_proxy_comment": "SOCKS/HTTP proxy for the search lanes, e.g. socks5h://127.0.0.1:1081. Empty means direct. Some search APIs answer 403 to certain egress addresses and work through a proxy.",
+
+  "credentials_db": "",
+  "_credentials_db_comment": "Optional SQLite vault with an api_tokens(service, token, status) table. Empty means keys come from the keys block below.",
+
+  "keys": {
+    "tavily": [],
+    "parallel-search": [],
+    "exa": [],
+    "zai": []
+  },
+  "_keys_comment": "Any lane without a key is skipped; the cascade continues. keyless (mwmbl, marginalia, wikipedia) needs no key at all."
+}
