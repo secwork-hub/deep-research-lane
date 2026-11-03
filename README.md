@@ -149,8 +149,9 @@ cascade order, the fence escape, the truncation markers, the SSRF gate and the
 provenance checks, all offline. `tests/test_selfcheck.py` runs that selfcheck
 and adds eight CLI-level checks: it passes with no config file, a missing model
 endpoint fails with a readable message, the cascade order is the documented one,
-a lane without a key refuses to send an empty credential, and three hold the
-provenance parser to the shapes models actually write.
+a retired rung stays retired, a lane without a key refuses to send an empty
+credential, and three hold the provenance parser to the shapes models actually
+write.
 
 The CI job is two commands in a bare `python:3.12-slim` image. To run the same
 job locally, in a throwaway venv with no site-packages:

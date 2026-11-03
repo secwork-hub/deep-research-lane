@@ -85,6 +85,15 @@ def deep_research(
 ) -> str:
     """Research a question on the web and return an answer with sources.
 
+    Use this instead of running several web_search calls yourself when the
+    answer needs three or more sources: a survey, a comparison, "what is known
+    about X", or a fact that will go into a report. One call replaces the
+    search-fetch-read loop, and every claim comes back with a numbered source.
+    For a single known page it only burns time — fetch that page directly.
+
+    A run takes 5-10 minutes at the default 12 rounds. Do not start it in
+    parallel with other heavy work in the same session.
+
     The loop searches, fetches the pages it chose, and writes an answer where
     every claim carries a source. Model-chosen URLs pass an SSRF gate, and page
     text reaches the model inside a fence, so a hostile page cannot rewrite the
