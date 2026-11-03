@@ -988,6 +988,14 @@ _DEADLINE: float | None = None
 # худший старт плюс время на саму страницу.
 _BROWSER_MIN = 60.0
 
+# Адрес уже поднятого браузера, к которому можно подключиться вместо запуска
+# своего. На станции такой браузер живёт постоянно (cloakbrowser на CDP
+# 9222/9223/9224), и его старт оплачен один раз при загрузке. Пусто = выключено:
+# по умолчанию плагин запускает изолированный браузер, как раньше.
+# Подключение делит куки и отпечаток с чужой работой станции, поэтому решение
+# принимает тот, кто настраивает прогон, а не плагин.
+CDP_ENDPOINT = (os.environ.get("DR_CDP") or "").strip().rstrip("/")
+
 
 def _set_deadline(seconds: float | None) -> None:
     global _DEADLINE
@@ -1140,6 +1148,87 @@ def _fast_ok(text: str, html: str) -> bool:
     return True
 
 
+def _cdp_ready() -> bool:
+    """Отвечает ли поднятый браузер. Дешёвая проба до connect_over_cdp.
+
+    Мёртвый порт иначе съедает весь таймаут страницы на попытку подключения, а
+    нам нужно быстро решить «идти в него или запускать свой».
+    """
+    if not CDP_ENDPOINT:
+        return False
+    try:
+        with urllib.request.urlopen(CDP_ENDPOINT + "/json/version", timeout=2) as resp:
+            return int(getattr(resp, "status", 200)) == 200
+    except Exception:
+        return False
+
+
+def _run_browser_snippet(code: str, args: list[str], timeout: float) -> str | None:
+    """Выполняет код в окружении браузера и достаёт текст страницы.
+
+    Обе дороги — свой браузер и подключение к чужому — печатают один и тот же
+    протокол (`@@FINAL@@` плюс URL, потом текст), поэтому разбор здесь общий.
+    Возвращает None, если браузер не отдал страницу: вызывающий тогда пробует
+    следующую дорогу.
+
+    Вывод идёт в файл, а не в pipe: браузер — внук этого питона, и на таймауте
+    run() убивает только прямого ребёнка, тогда как браузер держит pipe открытым
+    и communicate() висит далеко за timeout (замер 2026-11-02: раунд встал на
+    exa.ai/pricing на десять минут). У файла такого держателя нет.
+    """
+    try:
+        with tempfile.TemporaryFile() as fh:
+            out = subprocess.run(
+                [CAMOUFOX_PY, "-c", code, *args],
+                stdout=fh,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                cwd=CAMOUFOX_PKG,
+                start_new_session=True,
+            )
+            fh.seek(0)
+            text_out = fh.read().decode("utf-8", "replace")
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        return None
+    if out.returncode != 0 or "@@FINAL@@" not in text_out:
+        return None
+    _, body = text_out.split("\n@@FINAL@@ ", 1)
+    final_url = body.split("\n", 1)[0].strip()
+    body = body.split("\n", 1)[1] if "\n" in body else ""
+    try:
+        _safe_url(final_url)  # redirect landed somewhere? re-gate
+    except ValueError:
+        return None
+    return body.strip()[:FETCH_LIMIT] or None
+
+
+# Свой браузер: изолированный профиль на страницу, поэтому куки не текут между
+# прогонами. Так было с самого начала и так остаётся по умолчанию.
+_LAUNCH_CODE = (
+    "import sys; from camoufox_browser import _browser_ctx, _goto, _text;\n"
+    "with _browser_ctx() as b:\n"
+    " p = b.new_page(); _goto(p, sys.argv[1])\n"
+    " sys.stdout.write('\\n@@FINAL@@ ' + p.url)\n"
+    " sys.stdout.write(_text(p, 8000))"
+)
+
+# Чужой браузер: подключаемся к уже поднятому по CDP, открываем свой контекст и
+# закрываем его за собой, чтобы не оставлять мусор в чужой сессии.
+_CDP_CODE = (
+    "import sys\n"
+    "from playwright.sync_api import sync_playwright\n"
+    "from camoufox_browser import _text\n"
+    "with sync_playwright() as pw:\n"
+    " b = pw.chromium.connect_over_cdp(sys.argv[1])\n"
+    " ctx = b.new_context()\n"
+    " p = ctx.new_page()\n"
+    " p.goto(sys.argv[2], wait_until='domcontentloaded', timeout=45000)\n"
+    " sys.stdout.write('\\n@@FINAL@@ ' + p.url)\n"
+    " sys.stdout.write(_text(p, 8000))\n"
+    " ctx.close()\n"
+)
+
+
 def _fetch_raw(url: str) -> str:
     started = time.monotonic()
     _safe_url(url)
@@ -1173,41 +1262,19 @@ def _fetch_raw(url: str) -> str:
             # на старт, и обрезать его до нуля значит гарантированно провалить
             # страницу, которую он мог бы взять.
             browser_timeout = max(20.0, budget - (time.monotonic() - started))
-            # primitives instead of fetch_page: we need page.url for the
-            # redirect post-check (fetch_page returns text only)
-            code = (
-                "import sys; from camoufox_browser import _browser_ctx, _goto, _text;\n"
-                "with _browser_ctx() as b:\n"
-                " p = b.new_page(); _goto(p, sys.argv[1])\n"
-                " sys.stdout.write('\\n@@FINAL@@ ' + p.url)\n"
-                " sys.stdout.write(_text(p, 8000))"
-            )
-            # ponytail: stdout in a temp file, not a pipe. The browser is a
-            # grandchild of that python: on timeout run() kills only the direct
-            # child, the browser keeps the pipe open and communicate() hangs far
-            # past timeout=90 (measured 2026-11-02: a round froze on
-            # FETCH exa.ai/pricing for 10+ minutes). A file has no such holder.
-            try:
-                with tempfile.TemporaryFile() as fh:
-                    out = subprocess.run(
-                        [CAMOUFOX_PY, "-c", code, url],
-                        stdout=fh,
-                        stderr=subprocess.DEVNULL,
-                        timeout=browser_timeout,
-                        cwd=CAMOUFOX_PKG,
-                        start_new_session=True,
-                    )
-                    fh.seek(0)
-                    text_out = fh.read().decode("utf-8", "replace")
-                if out.returncode == 0 and "@@FINAL@@" in text_out:
-                    _, body = text_out.split("\n@@FINAL@@ ", 1)
-                    final_url = body.split("\n", 1)[0].strip()
-                    body = body.split("\n", 1)[1] if "\n" in body else ""
-                    _safe_url(final_url)  # redirect landed somewhere? re-gate
-                    if body.strip():
-                        return body.strip()[:8000]
-            except (subprocess.TimeoutExpired, ValueError):
-                pass  # redirect to non-public host or timeout -> next lane
+            # Уже поднятый браузер отвечает сразу, свой стартует 13-42 с. Идём
+            # в поднятый первым, но только когда он назван в DR_CDP: по
+            # умолчанию поведение прежнее. Любой сбой — молча падаем на свой,
+            # иначе падение чужого браузера останавливало бы исследование.
+            if _cdp_ready():
+                body = _run_browser_snippet(
+                    _CDP_CODE, [CDP_ENDPOINT, url], browser_timeout
+                )
+                if body:
+                    return body
+            body = _run_browser_snippet(_LAUNCH_CODE, [url], browser_timeout)
+            if body:
+                return body
         if fast is not None:
             return fast  # short or challenge-looking, but it is what the page said
         if fast_err is not None:

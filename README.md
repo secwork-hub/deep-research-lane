@@ -69,10 +69,25 @@ Everything machine-specific comes from `~/.config/deep-research/config.json`
 | `keys.parallel-search` | `PARALLEL_API_KEY` | parallel.ai keys |
 | `keys.exa` | `EXA_API_KEY` | exa.ai keys |
 | `keys.zai` | — | z.ai MCP search keys |
+| `cdp` | `DR_CDP` | address of an already running browser, e.g. `http://127.0.0.1:9222`; empty = launch your own |
 
 A lane without a key is skipped and the cascade continues. The keyless lane
 (mwmbl, marginalia, wikipedia) needs nothing at all, so the loop runs with an
 empty `keys` block — the material is just thinner.
+
+## Fetch
+
+Cheap path first: a plain HTTP request, and the browser only when the page comes
+back empty, truncated or looking like a challenge. On static pages that turns a
+15-second fetch into 0.2 seconds, and most pages are static.
+
+`DR_CDP` points the browser step at one that is already running. Measured on the
+same page, three runs each: **8.0 s** attached, **13.9 s** launched fresh — the
+startup is what you stop paying. It is off by default and it is a trade, not a
+free win: an attached browser shares cookies and fingerprint with whatever else
+uses it, while a launched one starts from an empty profile. Attaching suits a
+machine that keeps a browser up anyway; a failed attach falls back to launching,
+so a dead endpoint costs only the probe.
 
 ## Run
 

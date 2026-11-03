@@ -11,7 +11,24 @@ import importlib.util
 import os
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class _StubCDP(BaseHTTPRequestHandler):
+    """Заглушка браузера: отвечает на /json/version, как настоящий CDP."""
+
+    def do_GET(self):
+        body = b'{"Browser": "Chrome/146.0.0.0", "Protocol-Version": "1.3"}'
+        self.send_response(200 if self.path == "/json/version" else 404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -104,6 +121,34 @@ check(
     "without a budget a page keeps its own limit",
     mod._page_budget() == mod.PAGE_BUDGET,
     str(mod._page_budget()),
+)
+
+# 7. Подключение к уже поднятому браузеру: по умолчанию выключено, живой адрес
+#    распознаётся, мёртвый порт не съедает таймаут страницы.
+#    Голая проба `/json/version` — ровно то, что спрашивает драйвер браузера,
+#    поэтому заглушка на localhost проверяет поведение, а не наличие Chrome.
+check(
+    "no DR_CDP means the plugin launches its own browser",
+    mod.CDP_ENDPOINT == "" and mod._cdp_ready() is False,
+    repr(mod.CDP_ENDPOINT),
+)
+
+_srv = HTTPServer(("127.0.0.1", 0), _StubCDP)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+mod.CDP_ENDPOINT = f"http://127.0.0.1:{_srv.server_port}"
+_alive = mod._cdp_ready()
+_srv.shutdown()
+check("a live CDP endpoint is recognised", _alive is True, "проба не увидела заглушку")
+
+mod.CDP_ENDPOINT = "http://127.0.0.1:9"
+_t0 = time.monotonic()
+_dead = mod._cdp_ready()
+_took = time.monotonic() - _t0
+mod.CDP_ENDPOINT = ""
+check(
+    "a dead CDP port answers no instead of hanging",
+    _dead is False and _took < 3,
+    f"{_dead} за {_took:.1f}s",
 )
 
 print()
