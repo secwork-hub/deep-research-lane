@@ -70,6 +70,26 @@ try:
 except RuntimeError as exc:
     check("parallel lane refuses an empty key", "no key" in str(exc), str(exc))
 
+# 5. The provenance check reads the source list the way models write it.
+#    It used to match only a bare "[1]" at line start, so a list written as
+#    "* [1] RFC 9114" read as empty and every cited number looked dangling.
+LISTED = "\n\n### Sources\n\n* [1] RFC 9114 — https://a\n* [2] CF — https://b\n"
+check(
+    "provenance accepts a bulleted source list",
+    mod._citation_gaps("text [1] and [2]" + LISTED) == [],
+    str(mod._citation_gaps("text [1] and [2]" + LISTED)),
+)
+check(
+    "provenance still catches a dangling citation",
+    mod._citation_gaps("text [1] and [2]\n\n### Sources\n\n* [1] RFC — https://a\n") == ["2"],
+    str(mod._citation_gaps("text [1] and [2]\n\n### Sources\n\n* [1] RFC — https://a\n")),
+)
+check(
+    "provenance still catches a hole in the numbering",
+    mod._source_holes("text [1] and [3]\n\n### Sources\n\n* [1] a\n* [3] c\n") == ["2"],
+    str(mod._source_holes("text [1] and [3]\n\n### Sources\n\n* [1] a\n* [3] c\n")),
+)
+
 print()
 print(f"FAILURES={len(failures)}")
 sys.exit(1 if failures else 0)
