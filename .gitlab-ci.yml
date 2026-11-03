@@ -1,0 +1,15 @@
+# The selfcheck is offline by design, so CI needs no keys, no proxy and no
+# network. A red pipeline means the invariants broke, not that a lane is down.
+stages:
+  - test
+
+selfcheck:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - python -m compileall -q deep_research.py lane_probe.py mcp_server.py
+    - python tests/test_selfcheck.py
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
