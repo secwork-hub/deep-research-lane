@@ -44,7 +44,7 @@ reported as unsourced instead of being believed.
 ## Install
 
 ```bash
-git clone https://gitlab.com/ameobius-group/deep-research-lane.git
+git clone https://gitlab.com/ameobius-ai/deep-research-lane.git
 cd deep-research-lane
 python3 -m pip install curl_cffi mcp   # optional: only for the lanes/MCP server
 cp config.example.json ~/.config/deep-research/config.json
@@ -109,9 +109,12 @@ expand_queries, wayback)` and `deep_research_health()`.
 python3 tests/test_selfcheck.py
 ```
 
-The selfcheck is the real test suite: it asserts the cascade order, the fence
-escape, the truncation markers, the SSRF gate and the provenance checks, all
-offline.
+Two layers. The core's own `--selfcheck` is the real suite: it asserts the
+cascade order, the fence escape, the truncation markers, the SSRF gate and the
+provenance checks, all offline. `tests/test_selfcheck.py` runs that selfcheck
+and adds four CLI-level checks: it passes with no config file, a missing model
+endpoint fails with a readable message, the cascade order is the documented one,
+and a lane without a key refuses to send an empty credential.
 
 ## Notes
 
