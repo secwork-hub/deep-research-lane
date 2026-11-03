@@ -107,13 +107,19 @@ expand_queries, wayback)` and `deep_research_health()`.
 
 The core wants a Linux box with its browser and its keys; the MCP client may be
 on Windows. Set `DR_WSL_DISTRO` and the same server runs the core through
-`wsl.exe` instead of locally:
+`wsl.exe` instead of locally.
+
+Two kinds of path meet in this config, and mixing them is the usual mistake:
+
+- `command` and `args` are **host** paths — the server process itself runs on
+  Windows, so it needs a Windows Python and a Windows path to `mcp_server.py`.
+- `DR_CORE` is a **guest** path — the core runs inside the distribution.
 
 ```json
 {
   "mcpServers": {
     "deep-research": {
-      "command": "python",
+      "command": "C:/Python312/python.exe",
       "args": ["C:/tools/deep-research-lane/mcp_server.py"],
       "env": {
         "DR_WSL_DISTRO": "Ubuntu-22.04",
@@ -126,9 +132,11 @@ on Windows. Set `DR_WSL_DISTRO` and the same server runs the core through
 }
 ```
 
-`DR_CORE` is the guest path in this mode, and the core runs from its own
-directory so transcripts land next to it. Without `DR_WSL_DISTRO` the server
-runs the core on the same machine, which is what a Linux client wants.
+`DR_WSL_PYTHON` must exist in the guest's `PATH`; a full path works too. The
+core runs from its own directory, so transcripts land next to it. Without
+`DR_WSL_DISTRO` the server runs the core on the same machine, which is what a
+Linux client wants — there `command` is just `python3` and `DR_CORE` is a local
+path.
 
 ## Test
 
