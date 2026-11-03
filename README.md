@@ -151,6 +151,23 @@ and adds four CLI-level checks: it passes with no config file, a missing model
 endpoint fails with a readable message, the cascade order is the documented one,
 and a lane without a key refuses to send an empty credential.
 
+## Limits
+
+Worth knowing before you point this at something that matters.
+
+- **No cache.** Two runs that ask the same question fetch the same pages again.
+  A page cache would be the first thing to add if you run this often.
+- **One run at a time.** The loop is a single process with no queue and no
+  shared state. Two concurrent runs are two independent processes; they will not
+  corrupt each other, but they will not share work either.
+- **Fetching is the slow part.** A page takes 20–45 seconds through the browser
+  path, and a 12-round run spends most of its wall clock there. Search is fast;
+  reading is not.
+- **The answer is only as good as the pages it opened.** Provenance catches
+  invention, not a source that is itself wrong.
+- **No streaming.** The tool returns when the run ends, so a client with a short
+  timeout will cut it off. Raise the client timeout or lower `max_rounds`.
+
 ## Notes
 
 - Comments in the source are in Russian. The code was written on a
