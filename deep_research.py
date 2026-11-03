@@ -940,6 +940,11 @@ def _guarded_getaddrinfo(host, port, *a, **kw):
 
 
 def _fetch_urllib(url: str) -> str:
+    return _fetch_urllib_html(url)[0]
+
+
+def _fetch_urllib_html(url: str) -> tuple[str, str]:
+    """(текст, сырой HTML) — HTML нужен, чтобы отличить статью от SPA-шелла."""
     # hop loop: _NoRedirect raises HTTPError 30x; each hop re-gated by _safe_url
     for _ in range(6):
         req = urllib.request.Request(
@@ -953,9 +958,9 @@ def _fetch_urllib(url: str) -> str:
                 continue
             raise
         raw = resp.read(2_000_000).decode("utf-8", "replace")
-        raw = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", raw)
-        text = re.sub(r"(?s)<[^>]+>", " ", raw)
-        return re.sub(r"\s+", " ", text).strip()[:8000] or "empty page"
+        stripped = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", raw)
+        text = re.sub(r"(?s)<[^>]+>", " ", stripped)
+        return re.sub(r"\s+", " ", text).strip()[:8000] or "empty page", raw
     raise ValueError("too many redirects")
 
 
@@ -1051,12 +1056,75 @@ def fetch(url: str) -> str:
     return text
 
 
+# A page that answers with one of these is a challenge, not content: the plain
+# fetch sees the interstitial and the browser is the only way through.
+_CHALLENGE_MARKERS = (
+    "just a moment",
+    "enable javascript",
+    "checking your browser",
+    "cf-browser-verification",
+    "attention required",
+    "ddos protection",
+    "verify you are human",
+    "access denied",
+    "request blocked",
+    "datadome",
+    "perimeterx",
+    "px-captcha",
+    "captcha",
+    "are you a robot",
+)
+
+# Below this, the plain fetch probably got a JS shell rather than the page.
+_THIN_PAGE = 150
+
+
+def _looks_blocked(text: str) -> bool:
+    head = text[:2000].lower()
+    return any(marker in head for marker in _CHALLENGE_MARKERS)
+
+
+def _fast_ok(text: str, html: str) -> bool:
+    """Годится ли дешёвый ответ, или страница требует браузера.
+
+    Длины мало: SPA-шелл отдаёт 200, навигацию в пару сотен символов и пустой
+    <div id="root">, а весь текст приходит из JS. Признак шелла — много разметки
+    и почти нет прозы: считаем абзацы и сравниваем объём текста с объёмом HTML.
+    """
+    if not text or text == "empty page":
+        return False
+    if len(text) < _THIN_PAGE:
+        return False
+    if _looks_blocked(text):
+        return False
+    if len(text) < 2_000 and len(html) > 100_000:
+        # Большая страница, из которой выжали меньше двух тысяч символов: это
+        # шелл, контент приезжает из JS. Обратное неверно — большая страница с
+        # инлайн-JS и нормальным текстом (cloudflare.com: 7.7 КБ текста при
+        # 1.5 МБ разметки) в браузер не идёт, иначе дешёвый путь теряет смысл.
+        return False
+    return True
+
+
 def _fetch_raw(url: str) -> str:
     _safe_url(url)
     socket.getaddrinfo = _guarded_getaddrinfo  # restored in finally
     try:
-        # ponytail: fresh browser per fetch (~3s start) — persistent worker if
-        # research runs get fetch-heavy
+        # Cheap path first. Measured 2026-11-03: the browser costs 15-42s per
+        # page (startup ~13s plus navigation) while urllib returns the same text
+        # in 0.1-0.5s. Most pages are static HTML, so paying browser startup for
+        # every fetch was the whole reason a 12-round run took ten minutes.
+        fast = None
+        fast_err = None
+        fast_html = ""
+        try:
+            fast, fast_html = _fetch_urllib_html(url)
+        except Exception as exc:
+            fast_err = exc
+        if fast and _fast_ok(fast, fast_html):
+            return fast
+        # ponytail: fresh browser per fetch — persistent worker if research runs
+        # get fetch-heavy. Now only JS pages and challenges pay for it.
         if CAMOUFOX_OK:
             # primitives instead of fetch_page: we need page.url for the
             # redirect post-check (fetch_page returns text only)
@@ -1093,6 +1161,12 @@ def _fetch_raw(url: str) -> str:
                         return body.strip()[:8000]
             except (subprocess.TimeoutExpired, ValueError):
                 pass  # redirect to non-public host or timeout -> next lane
+        if fast is not None:
+            return fast  # short or challenge-looking, but it is what the page said
+        if fast_err is not None:
+            # Re-raise instead of fetching again: the retry cost 25s on a page
+            # that had already timed out once (measured 2026-11-03, exa.ai).
+            raise fast_err
         return _fetch_urllib(url)
     finally:
         socket.getaddrinfo = _real_getaddrinfo
