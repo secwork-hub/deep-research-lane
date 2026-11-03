@@ -173,7 +173,10 @@ arrive with each excerpt capped, and a round's observation can carry a "CUT" lab
 a tail you were not shown is NOT evidence the source lacks it, so never assert that \
 some section or fact "does not exist" — re-fetch a narrower URL (e.g. the raw .rst) \
 or put that claim in Unverified. \
-Never fabricate sources. Always state your single best answer as a clear, \
+Never fabricate sources. Write the FINAL answer in the language the question \
+was asked in, even when every source you fetched is in another language: the \
+reader asked in their own language and should not have to translate. Always \
+state your single best answer as a clear, \
 definitive claim in the main body — even when evidence is partial; mark its \
 uncertainty next to it. The Unverified list is for caveats and secondary \
 details, never for the answer itself: never make "I could not verify" the \
