@@ -226,7 +226,9 @@ BUDGET_INSTR = (
     "every statement you did not fetch, and every hypothesis you cannot tie "
     "to a fetched page, belongs in the Unverified list — the body may only "
     "carry claims a page in Sources actually proves. A partial answer that "
-    "names its gaps beats a run that dies at the client timeout with nothing."
+    "names its gaps beats a run that dies at the client timeout with nothing. "
+    "Write it in the language the question was asked in, even when every "
+    "source you fetched is in another language."
 )
 
 # Extra rounds the cap may stretch to, spent fetching what the audit named.
@@ -981,6 +983,11 @@ PAGE_BUDGET = float(os.environ.get("DR_PAGE_BUDGET") or 60)
 # частичный ответ. Поэтому потолок страницы ужимается остатком дедлайна.
 _DEADLINE: float | None = None
 
+# Меньше этого остатка браузер не запускаем: только его старт занимает 13-42 с
+# (замер 2026-11-03), и запуск на 20 с остатка сам съедает дедлайн. 60 с — это
+# худший старт плюс время на саму страницу.
+_BROWSER_MIN = 60.0
+
 
 def _set_deadline(seconds: float | None) -> None:
     global _DEADLINE
@@ -1155,7 +1162,7 @@ def _fetch_raw(url: str) -> str:
         # get fetch-heavy. Now only JS pages and challenges pay for it.
         if CAMOUFOX_OK:
             budget = _page_budget()
-            if budget < 20.0:
+            if budget < _BROWSER_MIN:
                 # На старт браузера времени нет. Обрыв клиента хуже частичного
                 # ответа, поэтому отдаём то, что дал дешёвый путь, или честно
                 # говорим, что страница не прочитана.
