@@ -972,6 +972,24 @@ FETCH_LIMIT = 8000
 # потерять один источник.
 PAGE_BUDGET = float(os.environ.get("DR_PAGE_BUDGET") or 60)
 
+# Общий дедлайн прогона (--budget-seconds). Проверки на границе раунда мало:
+# раунд, начавшийся за секунду до бюджета, дорабатывает свой браузерный
+# таймаут, и вызов умирает на потолке клиента вместо того, чтобы вернуть
+# частичный ответ. Поэтому потолок страницы ужимается остатком дедлайна.
+_DEADLINE: float | None = None
+
+
+def _set_deadline(seconds: float | None) -> None:
+    global _DEADLINE
+    _DEADLINE = time.monotonic() + float(seconds) if seconds else None
+
+
+def _page_budget() -> float:
+    """Потолок одной страницы: PAGE_BUDGET или остаток общего дедлайна."""
+    if _DEADLINE is None:
+        return PAGE_BUDGET
+    return min(PAGE_BUDGET, _DEADLINE - time.monotonic())
+
 
 TRANSCRIPT_LIMIT = 4000
 
@@ -1133,10 +1151,18 @@ def _fetch_raw(url: str) -> str:
         # ponytail: fresh browser per fetch — persistent worker if research runs
         # get fetch-heavy. Now only JS pages and challenges pay for it.
         if CAMOUFOX_OK:
+            budget = _page_budget()
+            if budget < 20.0:
+                # На старт браузера времени нет. Обрыв клиента хуже частичного
+                # ответа, поэтому отдаём то, что дал дешёвый путь, или честно
+                # говорим, что страница не прочитана.
+                if fast:
+                    return fast
+                raise RuntimeError("бюджет времени исчерпан до запуска браузера")
             # Остаток бюджета страницы, но не меньше 20 с: браузеру нужно время
             # на старт, и обрезать его до нуля значит гарантированно провалить
             # страницу, которую он мог бы взять.
-            browser_timeout = max(20.0, PAGE_BUDGET - (time.monotonic() - started))
+            browser_timeout = max(20.0, budget - (time.monotonic() - started))
             # primitives instead of fetch_page: we need page.url for the
             # redirect post-check (fetch_page returns text only)
             code = (
@@ -1763,6 +1789,7 @@ def main() -> int:
     hard_cap = a.max_rounds + (HYP_EXTRA_ROUNDS if a.hypotheses else 0)
     rnd = 0
     run_started = time.time()
+    _set_deadline(a.budget_seconds)
     while True:
         rnd += 1
         elapsed = time.time() - run_started

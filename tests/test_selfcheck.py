@@ -11,6 +11,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -88,6 +89,21 @@ check(
     "provenance still catches a hole in the numbering",
     mod._source_holes("text [1] and [3]\n\n### Sources\n\n* [1] a\n* [3] c\n") == ["2"],
     str(mod._source_holes("text [1] and [3]\n\n### Sources\n\n* [1] a\n* [3] c\n")),
+)
+
+# 6. The run budget caps a single page, not only the round boundary.
+#    A round that starts a second before the budget would otherwise run its
+#    whole browser timeout and die on the client's ceiling instead of returning
+#    a partial answer.
+mod._set_deadline(2)
+time.sleep(0.05)
+capped = mod._page_budget()
+mod._set_deadline(None)
+check("the run budget caps one page", 0 < capped <= 2, str(capped))
+check(
+    "without a budget a page keeps its own limit",
+    mod._page_budget() == mod.PAGE_BUDGET,
+    str(mod._page_budget()),
 )
 
 print()
