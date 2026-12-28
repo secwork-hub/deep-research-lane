@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deep-research-lane"
+version = "0.2.0"
+description = "Self-hosted agentic deep-research loop + MCP server with free search cascade, SSRF gate, injection fence, and per-claim provenance"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+browser = ["curl_cffi"]
+mcp = ["mcp"]
+full = ["curl_cffi", "mcp"]
+
+[project.scripts]
+deep-research-lane = "deep_research:cli_main"
+deep-research-mcp = "mcp_server:main"
+deep-research-probe = "lane_probe:main"
+
+[tool.setuptools]
+py-modules = ["deep_research", "mcp_server", "lane_probe"]

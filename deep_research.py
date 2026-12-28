@@ -33,6 +33,8 @@ The three lane flags default off (env DR_HYPOTHESES / DR_EXPAND / DR_WAYBACK
 also flips them): a benchmark run in flight must measure one variable.
 """
 
+VERSION = "0.2.0"
+
 import argparse
 import datetime
 import functools
@@ -1724,6 +1726,75 @@ def _source_holes(answer: str) -> list[str]:
     return [str(n) for n in range(1, max(listed) + 1) if n not in listed]
 
 
+
+def check_url_ssrf(url: str) -> dict:
+    """Validate a single URL against the SSRF gate without opening a fetch."""
+    try:
+        _safe_url(url)
+    except ValueError as exc:
+        return {"ok": False, "url": url, "reason": str(exc)}
+    return {"ok": True, "url": url, "reason": "public http(s) endpoint allowed"}
+
+
+def audit_markdown_provenance(answer: str) -> dict:
+    """Audit inline [n] citations against a Sources / Источники section."""
+    m = re.search(r"^#{1,4}\s*(?:Sources|Источники)\b", answer, re.M | re.I)
+    has_sources = m is not None
+    has_unverified = bool(
+        re.search(r"^#{1,4}\s*(?:Unverified|Непроверенное)\b", answer, re.M | re.I)
+    )
+    head = answer[: m.start()] if m else answer
+    cited_set: set[int] = set()
+    for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\](?!\()", head):
+        cited_set.update(int(n) for n in re.findall(r"\d+", group))
+    cited_numbers = sorted(cited_set)
+    listed_numbers = (
+        sorted({int(n) for n in re.findall(_SOURCE_LINE, answer[m.end() :], re.M)})
+        if m
+        else []
+    )
+
+    if has_sources:
+        dangling_citations = [int(n) for n in _citation_gaps(answer)]
+        source_holes = [int(n) for n in _source_holes(answer)]
+    else:
+        dangling_citations = list(cited_numbers)
+        source_holes = []
+
+    unused_sources = sorted(set(listed_numbers) - set(cited_numbers))
+    issues: list[str] = []
+    if not has_sources:
+        issues.append("missing Sources/Источники section")
+    elif not listed_numbers:
+        issues.append("Sources/Источники section contains no numbered entries")
+    if dangling_citations:
+        issues.append(
+            "dangling citations without matching source: "
+            + ", ".join(f"[{n}]" for n in dangling_citations)
+        )
+    if source_holes:
+        issues.append(
+            "gaps in source numbering: " + ", ".join(f"[{n}]" for n in source_holes)
+        )
+
+    ok = (
+        has_sources
+        and len(listed_numbers) > 0
+        and not dangling_citations
+        and not source_holes
+    )
+    return {
+        "ok": ok,
+        "has_sources_section": has_sources,
+        "has_unverified_section": has_unverified,
+        "cited_numbers": cited_numbers,
+        "listed_numbers": listed_numbers,
+        "dangling_citations": dangling_citations,
+        "source_holes": source_holes,
+        "unused_sources": unused_sources,
+        "issues": issues,
+    }
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("question")
@@ -2324,8 +2395,58 @@ def _selfcheck():  # run: python3 deep_research.py --selfcheck (no net)
     print("selfcheck OK")
 
 
-if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--selfcheck":
+def cli_main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "--version":
+        print(f"deep-research-lane {VERSION}")
+        return 0
+    if args and args[0] == "--selfcheck":
         _selfcheck()
-        sys.exit(0)
-    sys.exit(main())
+        return 0
+    if args and args[0] == "--check-url":
+        if len(args) < 2:
+            print("usage: deep-research-lane --check-url <url> [--json]", file=sys.stderr)
+            return 2
+        url = args[1]
+        as_json = "--json" in args[2:]
+        res = check_url_ssrf(url)
+        if as_json:
+            print(json.dumps(res, ensure_ascii=False))
+        else:
+            label = "ALLOW" if res["ok"] else "BLOCK"
+            print(f"{label}: {res['url']} ({res['reason']})")
+        return 0 if res["ok"] else 1
+    if args and args[0] == "--audit-markdown":
+        if len(args) < 2:
+            print(
+                "usage: deep-research-lane --audit-markdown <path|-> [--json]",
+                file=sys.stderr,
+            )
+            return 2
+        target = args[1]
+        as_json = "--json" in args[2:]
+        text = (
+            sys.stdin.read()
+            if target == "-"
+            else open(target, encoding="utf-8").read()
+        )
+        res = audit_markdown_provenance(text)
+        if as_json:
+            print(json.dumps(res, ensure_ascii=False))
+        else:
+            status = "OK" if res["ok"] else "FAIL"
+            detail = "; ".join(res["issues"]) if res["issues"] else "no provenance issues"
+            print(f"{status}: {detail}")
+        return 0 if res["ok"] else 1
+    if argv is not None:
+        old_argv = sys.argv
+        sys.argv = [old_argv[0], *args]
+        try:
+            return main()
+        finally:
+            sys.argv = old_argv
+    return main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(cli_main())
