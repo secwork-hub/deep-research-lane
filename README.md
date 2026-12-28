@@ -44,7 +44,7 @@ reported as unsourced instead of being believed.
 ## Install
 
 ```bash
-git clone https://gitlab.com/ameobius-ai/deep-research-lane.git
+git clone https://github.com/secwork-hub/deep-research-lane.git
 cd deep-research-lane
 python3 -m pip install curl_cffi mcp   # optional: only for the lanes/MCP server
 cp config.example.json ~/.config/deep-research/config.json
@@ -213,3 +213,27 @@ Worth knowing before you point this at something that matters.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Install as a package (v0.2.0+)
+
+```bash
+pip install .            # zero runtime dependencies (CLI + SSRF/provenance tools)
+pip install ".[mcp]"     # adds MCP server
+pip install ".[full]"    # adds curl_cffi + MCP server
+```
+
+## Standalone Tools (v0.2.0)
+
+```bash
+# Validate a URL against the SSRF gate without fetching it
+deep-research-lane --check-url https://127.0.0.1/ --json
+
+# Audit inline [n] citations against a Sources / Источники section
+deep-research-lane --audit-markdown report.md --json
+cat report.md | deep-research-lane --audit-markdown - --json
+
+# Print version
+deep-research-lane --version
+```
+
+The MCP server exposes 4 tools: `deep_research`, `deep_research_health`, `check_url_ssrf`, and `audit_provenance`.

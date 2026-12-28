@@ -171,5 +171,54 @@ def deep_research_health() -> str:
     return f"[deep-research health] {elapsed}s · selfcheck FAILED (rc={proc.returncode})\n{tail}"
 
 
-if __name__ == "__main__":
+@mcp.tool()
+def check_url_ssrf(url: str) -> str:
+    """Validate a URL against the SSRF gate without fetching it."""
+    import json
+
+    try:
+        proc = subprocess.run(
+            _command(["--check-url", url, "--json"]),
+            cwd=None if WSL_DISTRO else HERE,
+            capture_output=True,
+            timeout=30,
+            env=_child_env(),
+        )
+    except subprocess.TimeoutExpired:
+        return json.dumps({"ok": False, "url": url, "reason": "timeout after 30s"})
+    out = proc.stdout.decode("utf-8", "replace").strip()
+    if out:
+        return out
+    err = proc.stderr.decode("utf-8", "replace").strip()
+    return json.dumps({"ok": False, "url": url, "reason": err or f"rc={proc.returncode}"})
+
+
+@mcp.tool()
+def audit_provenance(markdown: str) -> str:
+    """Audit inline [n] citations against a Sources / Источники section."""
+    import json
+
+    try:
+        proc = subprocess.run(
+            _command(["--audit-markdown", "-", "--json"]),
+            cwd=None if WSL_DISTRO else HERE,
+            input=markdown.encode("utf-8"),
+            capture_output=True,
+            timeout=30,
+            env=_child_env(),
+        )
+    except subprocess.TimeoutExpired:
+        return json.dumps({"ok": False, "issues": ["timeout after 30s"]})
+    out = proc.stdout.decode("utf-8", "replace").strip()
+    if out:
+        return out
+    err = proc.stderr.decode("utf-8", "replace").strip()
+    return json.dumps({"ok": False, "issues": [err or f"rc={proc.returncode}"]})
+
+
+def main() -> None:
     mcp.run()
+
+
+if __name__ == "__main__":
+    main()

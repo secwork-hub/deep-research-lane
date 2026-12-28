@@ -20,6 +20,7 @@ import venv
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMPILE = ["-m", "compileall", "-q", "deep_research.py", "lane_probe.py", "mcp_server.py"]
 TESTS = ["tests/test_selfcheck.py"]
+UNITTESTS = ["-m", "unittest", "discover", "-s", "tests", "-p", "test_v*.py", "-v"]
 
 
 def run(python, args):
@@ -46,6 +47,8 @@ def main():
         code = run(python, COMPILE)
         if code == 0:
             code = run(python, TESTS)
+        if code == 0:
+            code = run(python, UNITTESTS)
 
     print()
     print("CI: PASS" if code == 0 else f"CI: FAIL (rc={code})")
